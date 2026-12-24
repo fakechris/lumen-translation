@@ -13,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { CloseIcon, CopyIcon, SpeakIcon } from './Icons';
+import { cardTargetLanguage, cardTargetOptions, cardTargetOverride } from './lang';
 import {
   allProviders,
   DEFAULT_SETTINGS,
@@ -65,6 +66,9 @@ export function TranslateWindow() {
   const [payload, setPayload] = useState<Payload>(EMPTY);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Target language for the text on screen. Null uses the saved preference.
+  // A new hotkey request clears it; picking a language does not save settings.
+  const [targetOverride, setTargetOverride] = useState<string | null>(null);
 
   const sourceRef = useRef<HTMLDivElement>(null);
   const translationRef = useRef<HTMLDivElement>(null);
@@ -142,15 +146,17 @@ export function TranslateWindow() {
   }, [settings]);
 
   const run = useCallback(
-    async (text: string) => {
+    async (text: string, override: string | null = null) => {
       const loaded = await ensureSettings();
       const activeSettings = settingsRef.current ?? loaded;
+      const targetLang = cardTargetLanguage(activeSettings.targetLang, override);
       const id = ++runId.current;
+      setTargetOverride(override);
       setBusy(true);
       setCopied(false);
       setPayload({ source: text, translation: '', engine: '', streaming: true });
       try {
-        const res = await translate(text, activeSettings, {
+        const res = await translate(text, { ...activeSettings, targetLang }, {
           onPartial: (partial, engine) => {
             if (runId.current !== id) return;
             setPayload({ source: text, translation: partial, engine, streaming: true });
@@ -329,9 +335,22 @@ export function TranslateWindow() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const effectiveTarget = cardTargetLanguage(settings.targetLang, targetOverride);
+  const targetOptions = cardTargetOptions([settings.targetLang, effectiveTarget]);
+
+  const onTargetPick = (picked: string) => {
+    const override = cardTargetOverride(settingsRef.current.targetLang, picked);
+    const source = payloadRef.current.source.trim();
+    if (!source) {
+      setTargetOverride(override);
+      return;
+    }
+    void run(source, override);
+  };
+
   const onSpeak = () => {
     const u = new SpeechSynthesisUtterance(payload.translation);
-    u.lang = settings.targetLang;
+    u.lang = effectiveTarget;
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   };
@@ -388,6 +407,19 @@ export function TranslateWindow() {
           <SpeakIcon />
           Speak
         </button>
+        <select
+          className="target-lang"
+          value={effectiveTarget}
+          disabled={!payload.source || busy}
+          title="Target language for this translation only. The saved language is unchanged."
+          onChange={(e) => onTargetPick(e.target.value)}
+        >
+          {targetOptions.map((lang) => (
+            <option key={lang.code} value={lang.code}>
+              {lang.label}
+            </option>
+          ))}
+        </select>
         {busy && <div className="spinner" />}
         <span className={`engine-label${copied ? ' status' : ''}`}>
           {copied ? 'Copied' : payload.engine}

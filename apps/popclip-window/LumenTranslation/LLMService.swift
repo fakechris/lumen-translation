@@ -117,11 +117,17 @@ final class TranslationService {
     session = URLSession(configuration: cfg)
   }
 
-  func translate(text: String, completion: @escaping (TranslationOutcome) -> Void) {
+  /// `targetLang` overrides the saved preference for this call only. Pass nil
+  /// to use `Preferences.targetLang`. The override is not written back.
+  func translate(text: String, targetLang targetOverride: String? = nil,
+                 completion: @escaping (TranslationOutcome) -> Void) {
     let prefs = Preferences.shared
+    let source = prefs.sourceLang
+    let target = CardTargetLanguage.effective(saved: prefs.targetLang, override: targetOverride)
     let chunks = TranslationService.chunkForTranslation(text)
     let chain = fallbackChain(prefs: prefs)
     attempt(chain: chain, index: 0, chunks: chunks, prefs: prefs,
+            source: source, target: target,
             lastError: "no translation provider available", completion: completion)
   }
 
@@ -152,14 +158,15 @@ final class TranslationService {
   /// Try providers in order, moving to the next on any failure and reporting
   /// the last error if all of them fail.
   private func attempt(chain: [ProviderPreset], index: Int, chunks: [String],
-                       prefs: Preferences, lastError: String,
+                       prefs: Preferences, source: String, target: String, lastError: String,
                        completion: @escaping (TranslationOutcome) -> Void) {
     guard index < chain.count else {
       completion(.failure(lastError))
       return
     }
     let preset = chain[index]
-    attemptOne(preset: preset, chunks: chunks, prefs: prefs) { [weak self] outcome in
+    attemptOne(preset: preset, chunks: chunks, prefs: prefs,
+               source: source, target: target) { [weak self] outcome in
       switch outcome {
       case .success(let t, let engine, let detected):
         completion(.success(t, engine: engine, detectedLang: detected))
@@ -169,6 +176,7 @@ final class TranslationService {
           NSLog("[LumenTranslation] \(preset.id) failed (\(e)); falling back to \(chain[index + 1].id)")
         }
         self?.attempt(chain: chain, index: index + 1, chunks: chunks, prefs: prefs,
+                      source: source, target: target,
                       lastError: combined, completion: completion)
       }
     }
@@ -180,6 +188,7 @@ final class TranslationService {
   /// fallback chain moves on honestly instead of silently dropping the tail
   /// of the document.
   private func attemptOne(preset: ProviderPreset, chunks: [String], prefs: Preferences,
+                          source: String, target: String,
                           completion: @escaping (TranslationOutcome) -> Void) {
     let label = preset.label
     switch preset.apiStyle {
@@ -187,7 +196,7 @@ final class TranslationService {
       let endpoint = prefs.endpoint(for: preset)
       translateChunks(chunks, withContext: false, engineLabel: label) { input, done in
         self.googleTranslate(endpoint: endpoint, label: label, text: input.text,
-                             source: prefs.sourceLang, target: prefs.targetLang,
+                             source: source, target: target,
                              completion: done)
       } completion: { outcome in
         completion(outcome)
@@ -196,7 +205,7 @@ final class TranslationService {
       let endpoint = prefs.endpoint(for: preset)
       translateChunks(chunks, withContext: false, engineLabel: label) { input, done in
         self.microsoftTranslate(endpoint: endpoint, label: label, text: input.text,
-                                source: prefs.sourceLang, target: prefs.targetLang,
+                                source: source, target: target,
                                 completion: done)
       } completion: { outcome in
         completion(outcome)
@@ -208,8 +217,8 @@ final class TranslationService {
         apiKey: prefs.apiKey(for: preset.id),
         model: prefs.model(for: preset.id),
         endpoint: prefs.endpoint(for: preset),
-        source: prefs.sourceLang,
-        target: prefs.targetLang,
+        source: source,
+        target: target,
         completion: completion)
     }
   }

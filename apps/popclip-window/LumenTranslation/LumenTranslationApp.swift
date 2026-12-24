@@ -373,6 +373,10 @@ final class TranslateContentView: NSView {
   // Bumped per retranslate; stale async completions are ignored so a fast
   // series of language switches always lands on the latest selection.
   private var translateGeneration = 0
+  /// Target language for the text currently on screen. Nil uses the saved
+  /// preference. Changing the target popup sets this and does not write
+  /// Preferences, so the next selection still uses the saved language.
+  private var targetOverride: String?
   /// Called after an in-window language switch finishes re-translating so the
   /// controller can re-fit the window height to the new result.
   var onRefitNeeded: (() -> Void)?
@@ -548,6 +552,7 @@ final class TranslateContentView: NSView {
     configureLangPopup(targetLangPopup, options: LanguageCatalog.targetOptions,
                        tint: TranslateContentView.warmAccent,
                        action: #selector(targetLangChanged))
+    targetLangPopup.toolTip = "Target language for this translation only. The saved language is unchanged."
 
     swapButton.image = NSImage(systemSymbolName: "arrow.left.arrow.right",
                                accessibilityDescription: "Swap languages")
@@ -692,25 +697,30 @@ final class TranslateContentView: NSView {
 
   @objc private func targetLangChanged() {
     guard let code = targetLangPopup.selectedItem?.representedObject as? String else { return }
-    Preferences.shared.targetLang = code
+    // This pick applies only to the text on screen. The saved preference,
+    // which the next selection reads, stays as it is.
+    targetOverride = CardTargetLanguage.override(saved: Preferences.shared.targetLang, picked: code)
     retranslateCurrent()
   }
 
   @objc private func swapAction() {
     let prefs = Preferences.shared
     let oldSource = prefs.sourceLang
-    let oldTarget = prefs.targetLang
+    let oldTarget = CardTargetLanguage.effective(saved: prefs.targetLang, override: targetOverride)
     // Reverse the pair: the old target becomes the explicit source, the old
     // source becomes the target. When the source was auto-detect, use the
     // language the engine detected for the current text so 中文→English
     // reverses back to English→中文. Engines that don't report detection
     // (LLM providers) fall back to English.
+    // Swap still saves the pair: it is an explicit change of the languages
+    // used for the next selection, not a one-off target pick.
     let newSource = oldTarget
     let newTarget = oldSource == LanguageCatalog.auto
       ? (lastDetectedLang ?? "en")
       : oldSource
     prefs.sourceLang = newSource
     prefs.targetLang = newTarget
+    targetOverride = nil
     selectLang(sourceLangPopup, code: newSource)
     selectLang(targetLangPopup, code: newTarget)
     retranslateCurrent()
@@ -729,7 +739,7 @@ final class TranslateContentView: NSView {
     statusLabel.stringValue = "Translating…"
     statusLabel.isHidden = false
 
-    TranslationService.shared.translate(text: text) { [weak self] outcome in
+    TranslationService.shared.translate(text: text, targetLang: targetOverride) { [weak self] outcome in
       DispatchQueue.main.async {
         guard let self = self, gen == self.translateGeneration else { return }
         switch outcome {
@@ -767,6 +777,9 @@ final class TranslateContentView: NSView {
     engineLabel.stringValue = payload.engine
     currentTranslation = payload.translation
     lastDetectedLang = payload.detectedLang
+    // A new selection uses the saved pair. Drop any one-off target from the
+    // previous text before syncing the switcher to this payload.
+    targetOverride = nil
     // Keep the quick switcher and Preferences in sync with the payload
     // (PopClip options or a re-shown last translation).
     Preferences.shared.sourceLang = payload.sourceLang

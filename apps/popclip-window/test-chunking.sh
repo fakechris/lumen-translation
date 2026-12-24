@@ -15,6 +15,7 @@ swiftc \
   -parse-as-library \
   -o "${TMP}/chunking-smoke" \
   LumenTranslation/LLMService.swift \
+  LumenTranslation/Languages.swift \
   LumenTranslation/Preferences.swift \
   LumenTranslation/ProviderCatalog.swift \
   tests/chunking-main.swift

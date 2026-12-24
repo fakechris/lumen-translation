@@ -39,6 +39,41 @@ export const SOURCE_LANGS: LangOption[] = [
   ...TARGET_LANGS,
 ];
 
+/** Label for a target code, including aliases the settings file still stores. */
+export function targetLangLabel(code: string): string {
+  const exact = TARGET_LANGS.find((lang) => lang.code === code);
+  if (exact) return exact.label;
+  if (code === "zh" || code === "zh-Hans") return "中文（简体）";
+  if (code === "zh-Hant") return "中文（繁體）";
+  return code;
+}
+
+/**
+ * Target language for one card translation.
+ * An empty override means "use the saved preference".
+ */
+export function cardTargetLanguage(saved: string, override: string | null): string {
+  if (override && override.length > 0) return override;
+  return saved;
+}
+
+/** `null` when the pick matches the saved preference, so the card is not overriding. */
+export function cardTargetOverride(saved: string, picked: string): string | null {
+  return picked === saved ? null : picked;
+}
+
+/** Options for the card's target menu. A saved code outside the catalog stays selectable. */
+export function cardTargetOptions(codes: string[]): LangOption[] {
+  const known = new Set(TARGET_LANGS.map((lang) => lang.code));
+  const extra: LangOption[] = [];
+  for (const code of codes) {
+    if (!code || known.has(code) || extra.some((lang) => lang.code === code)) continue;
+    extra.push({ code, label: targetLangLabel(code) });
+    known.add(code);
+  }
+  return [...extra, ...TARGET_LANGS];
+}
+
 const LABELS: Record<string, string> = {
   "zh-cn": "Simplified Chinese",
   "zh-hans": "Simplified Chinese",
