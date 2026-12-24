@@ -65,6 +65,20 @@ enum ChunkingTestMain {
     check(c6.count > 1, "default-cap chunking splits a 25k-char selection")
     check(c6.allSatisfy { $0.count <= 3000 }, "default chunks stay under 3000 chars")
 
-    print("OK: \(checks) checks passed (chunking)")
+    // The card's target popup overrides the saved language for one translation
+    // and leaves the saved preference alone. Picking the saved language clears
+    // the override.
+    check(CardTargetLanguage.effective(saved: "zh-CN", override: nil) == "zh-CN",
+          "no override uses the saved target")
+    check(CardTargetLanguage.effective(saved: "zh-CN", override: "") == "zh-CN",
+          "empty override uses the saved target")
+    check(CardTargetLanguage.effective(saved: "zh-CN", override: "en") == "en",
+          "a picked target applies to this translation")
+    check(CardTargetLanguage.override(saved: "zh-CN", picked: "en") == "en",
+          "a different target is stored as an override")
+    check(CardTargetLanguage.override(saved: "zh-CN", picked: "zh-CN") == nil,
+          "picking the saved target clears the override")
+
+    print("OK: \(checks) checks passed (chunking + card target)")
   }
 }

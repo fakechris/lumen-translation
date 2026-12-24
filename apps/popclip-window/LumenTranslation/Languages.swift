@@ -47,3 +47,20 @@ enum LanguageCatalog {
     return all.first { $0.code == code }?.label ?? code
   }
 }
+
+/// Target language for one translation on the native card.
+///
+/// The card's target popup can override the saved preference for the text
+/// currently on screen. Picking the saved language again clears the override.
+/// The saved preference itself is never written from here.
+enum CardTargetLanguage {
+  static func effective(saved: String, override: String?) -> String {
+    if let override, !override.isEmpty { return override }
+    return saved
+  }
+
+  /// `nil` when the pick matches the saved preference, so the card is not overriding.
+  static func override(saved: String, picked: String) -> String? {
+    picked == saved ? nil : picked
+  }
+}
